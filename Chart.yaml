@@ -1,0 +1,7 @@
+apiVersion: v2
+name: ollama
+description: Ollama on Kubernetes (k3s/Traefik) with optional NVIDIA GPU + persistence
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+

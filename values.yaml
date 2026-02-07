@@ -1,0 +1,79 @@
+replicaCount: 1
+
+image:
+  repository: ollama/ollama
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 11434
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "2Gi"
+  limits:
+    cpu: "4"
+    memory: "8Gi"
+
+# NVIDIA GPU support
+gpu:
+  enabled: true
+  count: 1
+  # Set if the cluster requires it
+  runtimeClassName: ""  # e.g. "nvidia"
+  nodeSelector: { "nvidia.com/gpu.present": "true" }
+  tolerations: []       # if the GPU nodes are tainted
+
+persistence:
+  enabled: true
+  storageClassName: "local-path" # k3s default
+  accessModes: ["ReadWriteOnce"]
+  size: 50Gi
+  mountPath: /root/.ollama
+
+# Pull models on startup (optional)
+models:
+  pull:
+      - llama3.2
+
+ingress:
+  enabled: true
+  className: traefik
+
+  host: ollama.example.com
+  path: /
+  pathType: Prefix
+
+  tls:
+    enabled: true
+
+    # Using cert-manager
+    certManager:
+      enabled: true
+      clusterIssuer: letsencrypt-prod
+
+    # Or use an existing TLS secret (if not using cert-manager)
+    existingSecret: ""  # e.g. "ollama-tls"
+
+# Pod options
+podAnnotations: {}
+podSecurityContext: {}
+securityContext: {}
+
+env: []
+  # - name: OLLAMA_KEEP_ALIVE
+  #   value: "5m"
+
+# Probes
+probes:
+  liveness:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 10
+  readiness:
+    enabled: true
+    initialDelaySeconds: 10
+    periodSeconds: 10
+

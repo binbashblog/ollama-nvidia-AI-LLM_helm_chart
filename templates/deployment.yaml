@@ -1,0 +1,131 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ollama.fullname" . }}
+  labels:
+    {{- include "ollama.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "ollama.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ollama.selectorLabels" . | nindent 8 }}
+      annotations:
+        {{- toYaml .Values.podAnnotations | nindent 8 }}
+    spec:
+      {{- if .Values.gpu.runtimeClassName }}
+      runtimeClassName: {{ .Values.gpu.runtimeClassName | quote }}
+      {{- end }}
+
+      {{- if .Values.gpu.nodeSelector }}
+      nodeSelector:
+        {{- toYaml .Values.gpu.nodeSelector | nindent 8 }}
+      {{- end }}
+
+      {{- if .Values.gpu.tolerations }}
+      tolerations:
+        {{- toYaml .Values.gpu.tolerations | nindent 8 }}
+      {{- end }}
+
+      {{- if .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- end }}
+
+      {{- if .Values.models.pull }}
+      initContainers:
+        - name: pull-models
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh","-lc"]
+          args:
+            - |
+              set -euo pipefail
+              echo "Starting ollama server in background to allow pulls..."
+              ollama serve >/tmp/ollama.log 2>&1 &
+              PID="$!"
+              # wait for API
+              for i in $(seq 1 60); do
+                if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+                  break
+                fi
+                sleep 1
+              done
+              {{- range .Values.models.pull }}
+              echo "Pulling model: {{ . }}"
+              ollama pull {{ . | quote }}
+              {{- end }}
+              echo "Stopping background server..."
+              kill "$PID" || true
+          ports:
+            - name: http
+              containerPort: 11434
+          volumeMounts:
+            {{- if .Values.persistence.enabled }}
+            - name: ollama-data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+      {{- end }}
+
+      containers:
+        - name: ollama
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+
+          {{- if .Values.securityContext }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- end }}
+
+          env:
+            {{- toYaml .Values.env | nindent 12 }}
+
+          ports:
+            - name: http
+              containerPort: 11434
+              protocol: TCP
+
+          {{- if .Values.probes.liveness.enabled }}
+          livenessProbe:
+            httpGet:
+              path: /api/tags
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+          {{- end }}
+
+          {{- if .Values.probes.readiness.enabled }}
+          readinessProbe:
+            httpGet:
+              path: /api/tags
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+          {{- end }}
+
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+            {{- if .Values.gpu.enabled }}
+            limits:
+              {{- if .Values.resources.limits }}
+              {{- toYaml .Values.resources.limits | nindent 14 }}
+              {{- end }}
+              nvidia.com/gpu: {{ .Values.gpu.count }}
+            {{- end }}
+
+          volumeMounts:
+            {{- if .Values.persistence.enabled }}
+            - name: ollama-data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+
+      volumes:
+        {{- if .Values.persistence.enabled }}
+        - name: ollama-data
+          persistentVolumeClaim:
+            claimName: {{ include "ollama.fullname" . }}
+        {{- end }}
+
